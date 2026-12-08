@@ -7,10 +7,12 @@ use iced::{
 use std::sync::atomic::{AtomicU32, Ordering};
 /// Shared UI type scale, in logical pixels.
 pub mod type_size {
+    pub const MICRO: u16 = 11;
     pub const CAPTION: u16 = 12;
     pub const BODY: u16 = 14;
     pub const EMPHASIS: u16 = 16;
-    pub const TITLE: u16 = 24;
+    pub const HEADING: u16 = 20;
+    pub const TITLE: u16 = 26;
     pub const DISPLAY: u16 = 32;
 }
 /// Layout spacing; row height and virtualization geometry remain independent.
@@ -20,22 +22,47 @@ pub mod space {
     pub const MD: u16 = 12;
     pub const LG: u16 = 16;
     pub const XL: u16 = 24;
+    pub const XXL: u16 = 28;
 }
 pub mod radius {
     pub const CONTROL: f32 = 8.;
     pub const CARD: f32 = 12.;
     pub const PANEL: f32 = 16.;
+    pub const PILL: f32 = 999.;
 }
-pub const FONT: iced::Font = iced::Font::with_name("Noto Sans");
-pub const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Regular.ttf");
+pub const FONT: iced::Font = iced::Font::with_name("Onest");
+pub const FONT_SEMIBOLD: iced::Font = iced::Font {
+    weight: iced::font::Weight::Semibold,
+    ..FONT
+};
+pub const FONT_BOLD: iced::Font = iced::Font {
+    weight: iced::font::Weight::Bold,
+    ..FONT
+};
+pub const FONT_MONO: iced::Font = iced::Font::with_name("JetBrains Mono");
+pub const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/Onest.ttf");
+pub const FONT_MONO_BYTES: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf");
+pub const FONT_MONO_MEDIUM_BYTES: &[u8] =
+    include_bytes!("../../assets/fonts/JetBrainsMono-Medium.ttf");
+
+/// Text widget with full Unicode/CJK/Greek/Hindi/symbol system font fallback.
+pub fn text_unicode<'a>(
+    content: impl iced::widget::text::IntoFragment<'a>,
+) -> iced::widget::Text<'a> {
+    iced::widget::text(content).shaping(iced::widget::text::Shaping::Advanced)
+}
 
 pub const DARK: [u32; 12] = [
-    0x0b0b0f, 0x111116, 0x15151b, 0x1a1a21, 0x232330, 0xff5c8a, 0x7c5cff, 0xf2f2f5, 0x9a9aa5,
-    0x26262f, 0x2a2a33, 0x7c5cff,
+    0x0f1014, 0x16181f, 0x16181f, 0x1a1d26, 0x252936, 0xf26b91, 0x8b74ff, 0xeef0f6, 0x8b91a5,
+    0x262936, 0x2a2e3d, 0x8b74ff,
 ];
 pub const LIGHT: [u32; 12] = [
-    0xf5f5f7, 0xffffff, 0xffffff, 0xffffff, 0xededf2, 0xc43e91, 0x6a4cff, 0x17171c, 0x5c5c66,
-    0xe2e2e8, 0xe2e2e8, 0x6a4cff,
+    0xf4f5f8, 0xffffff, 0xffffff, 0xffffff, 0xe3e6ef, 0xd44078, 0x6347f5, 0x161925, 0x5d6478,
+    0xdce0eb, 0xdce0eb, 0x6347f5,
+];
+pub const CATPPUCCIN_MOCHA: [u32; 12] = [
+    0x1e1e2e, 0x181825, 0x181825, 0x242436, 0x313244, 0xf38ba8, 0xcba6f7, 0xcdd6f4, 0xa6adc8,
+    0x313244, 0x45475a, 0xcba6f7,
 ];
 static COLORS: [AtomicU32; 12] = [
     AtomicU32::new(DARK[0]),
@@ -194,10 +221,62 @@ pub fn accent_soft() -> Color {
 pub fn card(_: &Theme) -> container::Style {
     container::Style {
         border: Border {
+            color: divider(),
+            width: 1.0,
             radius: radius::CARD.into(),
-            ..Default::default()
         },
         ..surface(surface_elevated())
+    }
+}
+pub fn panel(_: &Theme) -> container::Style {
+    container::Style {
+        border: Border {
+            color: divider(),
+            width: 1.0,
+            radius: radius::PANEL.into(),
+        },
+        ..surface(sidebar())
+    }
+}
+pub fn badge(_: &Theme) -> container::Style {
+    container::Style {
+        border: Border {
+            color: divider(),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..surface(hover())
+    }
+}
+pub fn card_interactive(_: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some((if hovered { hover() } else { surface_elevated() }).into()),
+        text_color: foreground(),
+        border: Border {
+            color: if hovered { accent_soft() } else { divider() },
+            width: 1.0,
+            radius: radius::CARD.into(),
+        },
+        ..Default::default()
+    }
+}
+pub fn circle_play(_: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let mut bg = accent();
+    if hovered {
+        bg.r = (bg.r + 0.06).min(1.0);
+        bg.g = (bg.g + 0.06).min(1.0);
+        bg.b = (bg.b + 0.06).min(1.0);
+    }
+    button::Style {
+        background: Some(bg.into()),
+        text_color: on_accent(),
+        border: Border {
+            radius: radius::PILL.into(),
+            ..Default::default()
+        },
+        ..Default::default()
     }
 }
 pub fn quiet(_: &Theme, status: button::Status) -> button::Style {
@@ -415,40 +494,6 @@ pub fn art_background(rgb: Option<[u8; 3]>) -> container::Style {
     }
 }
 
-pub fn picker(
-    _: &Theme,
-    status: iced::widget::pick_list::Status,
-) -> iced::widget::pick_list::Style {
-    iced::widget::pick_list::Style {
-        text_color: foreground(),
-        placeholder_color: muted(),
-        handle_color: foreground(),
-        background: card_color().into(),
-        border: Border {
-            color: if status == iced::widget::pick_list::Status::Opened {
-                accent()
-            } else {
-                divider()
-            },
-            width: 1.,
-            radius: radius::CONTROL.into(),
-        },
-    }
-}
-pub fn menu(_: &Theme) -> iced::widget::overlay::menu::Style {
-    iced::widget::overlay::menu::Style {
-        background: card_color().into(),
-        border: Border {
-            color: divider(),
-            width: 1.,
-            radius: radius::CONTROL.into(),
-        },
-        text_color: foreground(),
-        selected_text_color: foreground(),
-        selected_background: hover().into(),
-    }
-}
-
 #[cfg(test)]
 mod contrast_tests {
     use super::*;
@@ -457,7 +502,7 @@ mod contrast_tests {
     }
     #[test]
     fn built_in_text_and_danger_meet_wcag_on_opaque_surfaces() {
-        for palette in [DARK, LIGHT] {
+        for palette in [DARK, LIGHT, CATPPUCCIN_MOCHA] {
             for surface in palette.iter().take(5).copied().map(rgb) {
                 for ink in [rgb(palette[7]), rgb(palette[8]), color!(0xd43b45)] {
                     assert!(contrast_ratio(readable_on(ink, surface), surface) >= 4.5);

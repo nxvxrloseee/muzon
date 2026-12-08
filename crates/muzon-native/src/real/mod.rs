@@ -41,6 +41,8 @@ pub fn run(app: RealApp) -> iced::Result {
     app.appearance.apply();
     iced::application("Muzon", RealApp::update, view::view)
         .font(style::FONT_BYTES)
+        .font(style::FONT_MONO_BYTES)
+        .font(style::FONT_MONO_MEDIUM_BYTES)
         .default_font(style::FONT)
         .subscription(RealApp::subscription)
         .theme(|_| style::theme())
@@ -58,7 +60,7 @@ pub fn run(app: RealApp) -> iced::Result {
             min_size: Some(iced::Size::new(800.0, 480.0)),
             #[cfg(target_os = "linux")]
             platform_specific: iced::window::settings::PlatformSpecific {
-                application_id: "muzon-native".into(),
+                application_id: "muzon".into(),
                 ..Default::default()
             },
             ..Default::default()

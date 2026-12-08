@@ -86,14 +86,13 @@ impl RealApp {
             Message::AppearanceSaved(revision, result) => self.appearance.saved(revision, result),
             Message::AppearanceRefresh => {
                 let mut tasks = Vec::new();
-                if self.appearance.prefs.mode == crate::real::appearance::Mode::System {
+                if self.appearance.prefs.mode == crate::real::appearance::Mode::Wallpaper {
                     tasks.push(Task::perform(
                         crate::real::appearance::system_light(),
                         Message::AppearanceSystem,
                     ));
                 }
-                if !self.appearance.prefs.theme_file.is_empty() {
-                    let path = std::path::PathBuf::from(&self.appearance.prefs.theme_file);
+                if let Some(path) = self.appearance.active_theme_file() {
                     let previous = self.appearance.stamp;
                     let generation = self.appearance.generation;
                     let light = self.appearance.prefs.mode == crate::real::appearance::Mode::Light
@@ -118,12 +117,12 @@ impl RealApp {
                 }
             }
             Message::AppearanceSystem(light) => {
-                if self.appearance.prefs.mode == crate::real::appearance::Mode::System {
+                if self.appearance.prefs.mode == crate::real::appearance::Mode::Wallpaper {
                     if let Some(light) = light {
                         let changed = light != self.appearance.system_light;
                         self.appearance.system_light = light;
                         self.appearance.apply();
-                        if changed && !self.appearance.prefs.theme_file.is_empty() {
+                        if changed && self.appearance.active_theme_file().is_some() {
                             self.appearance.generation = self.appearance.generation.wrapping_add(1);
                             self.appearance.stamp = None;
                             return self.update(Message::AppearanceRefresh);

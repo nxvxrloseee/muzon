@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Muzon Native
+Name=Muzon
 Comment=Native Rust music player
-Exec=muzon-native
-Icon=muzon-native
+Exec=muzon
+Icon=muzon
 Terminal=false
 Categories=AudioVideo;Audio;Player;
-StartupWMClass=muzon-native
+StartupWMClass=muzon

@@ -37,6 +37,7 @@ pub enum Screen {
     Favorites,
     Smart,
     Playlists,
+    LibrarySettings,
     Audio,
     Sleep,
     Shortcuts,
@@ -244,6 +245,12 @@ impl RealApp {
             | Message::Shortcut(..) => self.update_input(message),
             _ => self.update_queue(message),
         }
+    }
+    pub fn queue_panel_visible(&self) -> bool {
+        self.appearance.prefs.queue_open
+            && self.screen != Screen::NowPlaying
+            && self.screen != Screen::Queue
+            && self.album_grid.viewport.width >= 920.0
     }
 }
 

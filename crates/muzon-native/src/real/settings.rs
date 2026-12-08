@@ -8,7 +8,8 @@ use iced::{
     widget::{button, column, row, text},
     Element, Length,
 };
-pub const CATEGORIES: [(Screen, &str); 6] = [
+pub const CATEGORIES: [(Screen, &str); 7] = [
+    (Screen::LibrarySettings, "Библиотека"),
     (Screen::Audio, "Звук"),
     (Screen::Appearance, "Внешний вид"),
     (Screen::Shortcuts, "Клавиши"),
@@ -39,6 +40,7 @@ pub fn view(app: &RealApp) -> Element<'_, Message> {
         categories = categories.push(line);
     }
     let content = match app.screen {
+        Screen::LibrarySettings => super::view::library_settings(app),
         Screen::Appearance => super::appearance::view(app),
         Screen::Shortcuts => super::hotkeys::view(app),
         Screen::Sleep => super::sleep::view(app),
@@ -47,7 +49,9 @@ pub fn view(app: &RealApp) -> Element<'_, Message> {
         _ => super::audio_settings::view(app),
     };
     column![
-        text("Настройки").size(st::type_size::DISPLAY),
+        text("Настройки")
+            .font(st::FONT_BOLD)
+            .size(st::type_size::TITLE),
         categories,
         content
     ]

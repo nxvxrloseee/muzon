@@ -10,7 +10,7 @@ publish = false
 # (`iced::application`, `iced::time::every`, `scrollable`) was verified against
 # the official docs.rs documentation. `tokio` is required by
 # `iced::time::every` — the one-second playback-progress timer.
-iced = { version = "0.13.1", features = ["tokio", "image", "advanced"] }
+iced = { version = "0.13.1", features = ["tokio", "image", "svg", "advanced"] }
 # The shared queue bookkeeping: play order, navigation decisions and the
 # display order of the queue view all come from here and are never
 # reimplemented in the UI.

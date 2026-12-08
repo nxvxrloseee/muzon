@@ -282,7 +282,9 @@ impl RealApp {
             return self.show_window(true);
         }
         if let Message::WindowCloseRequested(id) = message {
+            let can_hide_window = std::env::var_os("WAYLAND_DISPLAY").is_none();
             if !self.closing
+                && can_hide_window
                 && self.appearance.prefs.close_to_tray
                 && self.tray.as_ref().is_some_and(|tray| tray.ready())
             {

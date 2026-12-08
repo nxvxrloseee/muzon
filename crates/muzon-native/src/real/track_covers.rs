@@ -51,40 +51,67 @@ impl Covers {
         self.formats.get(path).map(String::as_str)
     }
     pub fn view<'a>(&self, path: &str) -> Element<'a, Message> {
+        self.view_sized(path, 46.0)
+    }
+    pub fn view_sized<'a>(&self, path: &str, size: f32) -> Element<'a, Message> {
         let art: Element<'a, Message> = match self.cache.get(path) {
             Some(Some(handle)) => image(handle.clone())
-                .width(32.)
-                .height(32.)
-                .content_fit(iced::ContentFit::Contain)
+                .width(size)
+                .height(size)
+                .content_fit(iced::ContentFit::Cover)
                 .into(),
-            _ => container(icon(Icon::Music, 18., st::muted()))
+            _ => container(icon(Icon::Music, (size * 0.42).max(14.0), st::muted()))
                 .center(Length::Fill)
                 .style(st::card)
                 .into(),
         };
-        container(art).width(32.).height(32.).clip(true).into()
+        container(art)
+            .width(size)
+            .height(size)
+            .clip(true)
+            .style(|_| iced::widget::container::Style {
+                border: iced::Border {
+                    radius: st::radius::CONTROL.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into()
     }
 }
 pub fn has_rows(app: &RealApp) -> bool {
-    matches!(
-        app.screen,
-        Screen::Library
-            | Screen::Favorites
-            | Screen::Smart
-            | Screen::Playlists
-            | Screen::Artists
-            | Screen::Genres
-    ) || app.screen == Screen::Albums && !app.album_grid.browsing
+    app.queue_panel_visible()
+        || matches!(
+            app.screen,
+            Screen::Library
+                | Screen::Favorites
+                | Screen::Smart
+                | Screen::Playlists
+                | Screen::Artists
+                | Screen::Genres
+                | Screen::Queue
+        )
+        || app.screen == Screen::Albums && !app.album_grid.browsing
 }
 pub fn load(app: &mut RealApp) -> Task<Message> {
     if !has_rows(app) || app.hidden || app.track_covers.busy {
         return Task::none();
     }
-    let visible: Vec<_> = app.filtered
+    let mut visible: Vec<_> = app.filtered
         [crate::ui::visible_window(app.library_scroll, app.filtered.len())]
     .iter()
     .filter_map(|&i| app.snapshot.library.get(i).map(|t| t.path.clone()))
     .collect();
+    if app.queue_panel_visible() || app.screen == Screen::Queue {
+        let q_window = crate::ui::visible_window(app.queue_scroll, app.snapshot.order.len());
+        for &pos in &app.snapshot.order[q_window] {
+            if let Some(track) = app.snapshot.queue.get(pos) {
+                if !visible.contains(&track.path) {
+                    visible.push(track.path.clone());
+                }
+            }
+        }
+    }
     if app.track_covers.cache.len() + 8 > LIMIT {
         app.track_covers
             .cache

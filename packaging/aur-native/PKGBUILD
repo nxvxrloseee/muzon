@@ -31,8 +31,8 @@ depends=(
   'xdg-desktop-portal'
 )
 makedepends=('cargo' 'git' 'pkgconf')
-provides=('muzon-native')
-conflicts=('muzon-native')
+provides=('muzon' 'muzon-native')
+conflicts=('muzon' 'muzon-native')
 checkdepends=('python')
 optdepends=(
   'libsecret: secure S3 keys and scrobbling credentials via secret-tool'
@@ -85,20 +85,25 @@ check() {
 package() {
   cd "$srcdir/muzon"
   install -Dm755 "$srcdir/target/release/muzon-native" \
-    "$pkgdir/usr/lib/muzon-native/muzon-native"
+    "$pkgdir/usr/lib/muzon/muzon-native"
   # Use Arch's /usr/lib layout, retaining the portable launcher's profile policy.
-  install -Dm755 packaging/native/muzon-native "$pkgdir/usr/bin/muzon-native"
-  sed -i 's|"$prefix/libexec/muzon-native"|"$prefix/lib/muzon-native/muzon-native"|' \
-    "$pkgdir/usr/bin/muzon-native"
+  install -Dm755 packaging/native/muzon-native "$pkgdir/usr/bin/muzon"
+  sed -i 's|"$prefix/libexec/muzon-native"|"$prefix/lib/muzon/muzon-native"|' \
+    "$pkgdir/usr/bin/muzon"
+  ln -s muzon "$pkgdir/usr/bin/muzon-native"
   install -Dm644 packaging/native/muzon-native.desktop \
-    "$pkgdir/usr/share/applications/muzon-native.desktop"
+    "$pkgdir/usr/share/applications/muzon.desktop"
   install -Dm644 assets/icon-128.png \
-    "$pkgdir/usr/share/icons/hicolor/128x128/apps/muzon-native.png"
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/muzon.png"
   install -Dm644 assets/icon-256.png \
-    "$pkgdir/usr/share/icons/hicolor/256x256/apps/muzon-native.png"
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/muzon.png"
+  install -Dm644 assets/icon.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/muzon.svg"
   install -Dm644 packaging/native/import_profile.py \
-    "$pkgdir/usr/share/muzon-native/tools/import_profile.py"
-  install -Dm644 crates/muzon-native/assets/fonts/LICENSE-NotoSans.txt \
-    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-NotoSans.txt"
+    "$pkgdir/usr/share/muzon/tools/import_profile.py"
+  install -Dm644 crates/muzon-native/assets/fonts/LICENSE-Onest.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Onest.txt"
+  install -Dm644 crates/muzon-native/assets/fonts/LICENSE-JetBrainsMono.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-JetBrainsMono.txt"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

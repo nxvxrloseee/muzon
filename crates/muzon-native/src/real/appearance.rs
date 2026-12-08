@@ -15,7 +15,12 @@ pub enum Mode {
     #[default]
     Dark,
     Light,
-    System,
+    Catppuccin,
+    #[serde(alias = "system")]
+    Wallpaper,
+}
+fn default_true() -> bool {
+    true
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -27,6 +32,8 @@ pub struct Preferences {
     pub close_to_tray: bool,
     pub spectrum: bool,
     pub theme_file: String,
+    #[serde(default = "default_true")]
+    pub queue_open: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -35,9 +42,10 @@ impl Default for Preferences {
             accent: String::new(),
             transparent_window: false,
             background_opacity: 0.85,
-            close_to_tray: true,
+            close_to_tray: false,
             spectrum: false,
             theme_file: String::new(),
+            queue_open: true,
         }
     }
 }
@@ -49,6 +57,7 @@ pub enum Change {
     Opacity(f32),
     CloseToTray(bool),
     Spectrum(bool),
+    QueueOpen(bool),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
@@ -110,11 +119,24 @@ impl Appearance {
         }
     }
     pub fn apply(&self) {
-        let light = self.prefs.mode == Mode::Light
-            || (self.prefs.mode == Mode::System && self.system_light);
-        let mut colors = self
-            .custom
-            .unwrap_or(if light { st::LIGHT } else { st::DARK });
+        let base = match self.prefs.mode {
+            Mode::Dark => st::DARK,
+            Mode::Light => st::LIGHT,
+            Mode::Catppuccin => st::CATPPUCCIN_MOCHA,
+            Mode::Wallpaper => {
+                if self.system_light {
+                    st::LIGHT
+                } else {
+                    st::DARK
+                }
+            }
+        };
+        let mut colors = if self.prefs.mode == Mode::Wallpaper || !self.prefs.theme_file.is_empty()
+        {
+            self.custom.unwrap_or(base)
+        } else {
+            base
+        };
         if let Some(accent) = parse_hex(&self.prefs.accent) {
             colors[6] = accent;
             colors[11] = accent;
@@ -127,6 +149,15 @@ impl Appearance {
                 1.0
             },
         );
+    }
+    pub fn active_theme_file(&self) -> Option<PathBuf> {
+        if !self.prefs.theme_file.is_empty() {
+            return Some(PathBuf::from(&self.prefs.theme_file));
+        }
+        if self.prefs.mode == Mode::Wallpaper {
+            return wallpaper_source_path();
+        }
+        None
     }
     pub fn change(&mut self, change: Change) -> Result<(), String> {
         match change {
@@ -152,6 +183,7 @@ impl Appearance {
             }
             Change::CloseToTray(value) => self.prefs.close_to_tray = value,
             Change::Spectrum(value) => self.prefs.spectrum = value,
+            Change::QueueOpen(value) => self.prefs.queue_open = value,
         }
         self.mark_dirty();
         self.apply();
@@ -235,6 +267,36 @@ pub fn ryoku_path() -> Option<PathBuf> {
         std::env::var_os("HOME").map(PathBuf::from),
     )
 }
+pub fn wallpaper_source_path() -> Option<PathBuf> {
+    if let Some(override_path) = std::env::var_os("MUZON_SCHEME_FILE").map(PathBuf::from) {
+        if override_path.is_absolute() && override_path.exists() {
+            return Some(override_path);
+        }
+    }
+    if let Some(ryoku) = ryoku_path() {
+        if ryoku.exists() {
+            return Some(ryoku);
+        }
+    }
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join(".local/state"))
+        });
+    if let Some(state_dir) = state {
+        for rel in ["caelestia/scheme.json", "rice/scheme.json"] {
+            let candidate = state_dir.join(rel);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    ryoku_path()
+}
 fn palette_path(cache: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     cache
         .filter(|p| p.is_absolute())
@@ -263,20 +325,56 @@ pub fn read_source(
             });
         }
         let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
-        let value = value.get("colors").unwrap_or(&value);
+        let value = value
+            .get("colors")
+            .or_else(|| value.get("colours"))
+            .unwrap_or(&value);
         let roles: [&[&str]; 12] = [
-            &["background", "surface"],
-            &["sidebarBackground", "surface_container_low"],
-            &["playerBarBackground", "surface_container"],
-            &["cardBackground", "surface_container_high"],
-            &["cardHover", "surface_container_highest"],
-            &["accentSecondary", "secondary"],
-            &["accentPrimary", "primary"],
-            &["textPrimary", "on_surface"],
-            &["textSecondary", "on_surface_variant"],
-            &["divider", "outline_variant"],
-            &["progressTrack", "surface_container_highest"],
-            &["progressFill", "primary"],
+            &["background", "surface", "base"],
+            &[
+                "sidebarBackground",
+                "surfaceContainerLow",
+                "surface_container_low",
+                "mantle",
+                "surface",
+            ],
+            &[
+                "playerBarBackground",
+                "surfaceContainer",
+                "surface_container",
+                "mantle",
+                "surface",
+            ],
+            &[
+                "cardBackground",
+                "surfaceContainerHigh",
+                "surface_container_high",
+                "surfaceContainer",
+                "surface0",
+            ],
+            &[
+                "cardHover",
+                "surfaceContainerHighest",
+                "surface_container_highest",
+                "surface1",
+            ],
+            &["accentSecondary", "secondary", "tertiary", "pink"],
+            &["accentPrimary", "primary", "mauve"],
+            &["textPrimary", "onSurface", "on_surface", "text"],
+            &[
+                "textSecondary",
+                "onSurfaceVariant",
+                "on_surface_variant",
+                "subtext0",
+            ],
+            &["divider", "outlineVariant", "outline_variant", "outline"],
+            &[
+                "progressTrack",
+                "surfaceContainerHighest",
+                "surface_container_highest",
+                "surface1",
+            ],
+            &["progressFill", "primary", "mauve"],
         ];
         let picks: Vec<Option<u32>> = roles
             .iter()
@@ -332,9 +430,10 @@ pub fn view(app: &RealApp) -> Element<'_, Message> {
     let prefs = &appearance.prefs;
     let mut modes = row![].spacing(st::space::SM);
     for (label, mode) in [
+        ("Из обоев", Mode::Wallpaper),
         ("Тёмная", Mode::Dark),
         ("Светлая", Mode::Light),
-        ("Системная", Mode::System),
+        ("Catppuccin", Mode::Catppuccin),
     ] {
         modes = modes.push(
             button(label)

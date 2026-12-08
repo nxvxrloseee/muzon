@@ -70,6 +70,7 @@ impl Palette {
             ("Избранное", Screen::Favorites),
             ("Подборки", Screen::Smart),
             ("Плейлисты", Screen::Playlists),
+            ("Настройки · Библиотека", Screen::LibrarySettings),
             ("Настройки · Звук", Screen::Audio),
             ("Таймер сна", Screen::Sleep),
             ("Клавиши", Screen::Shortcuts),
@@ -171,7 +172,7 @@ pub fn overlay(app: &RealApp) -> Option<Element<'_, Message>> {
                         .size(st::type_size::CAPTION)
                         .color(st::muted())
                         .width(100),
-                    text(&entry.label)
+                    st::text_unicode(&entry.label)
                         .size(st::type_size::BODY)
                         .width(Length::Fill)
                 ]

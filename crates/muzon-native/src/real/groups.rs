@@ -5,7 +5,7 @@ use super::{
     style as st,
     view::library_rows,
 };
-use crate::ui::{visible_window, ROW_HEIGHT};
+use crate::ui::visible_window;
 use iced::{
     widget::{button, column, container, row, scrollable, text, vertical_space},
     Alignment, Element, Length,
@@ -84,6 +84,9 @@ pub fn build(library: &[Track], screen: Screen) -> Vec<Group> {
     groups
 }
 impl Group {
+    pub fn year_label(&self) -> Option<i32> {
+        self.year
+    }
     pub fn matches(&self, query: &str, search: &[String]) -> bool {
         query.is_empty()
             || self.search.contains(query)
@@ -101,53 +104,167 @@ impl Group {
             .collect()
     }
 }
+fn initials(name: &str) -> String {
+    let parts: Vec<char> = name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect();
+    if parts.is_empty() {
+        "?".into()
+    } else {
+        parts.into_iter().collect::<String>().to_uppercase()
+    }
+}
+
+fn artist_avatar<'a>(name: &str, size: f32) -> Element<'a, Message> {
+    container(
+        st::text_unicode(initials(name))
+            .font(st::FONT_BOLD)
+            .size((size * 0.34).round() as u16)
+            .color(st::accent()),
+    )
+    .center(size)
+    .style(|_| iced::widget::container::Style {
+        background: Some(st::accent_soft().into()),
+        border: iced::Border {
+            color: st::divider(),
+            width: 1.0,
+            radius: st::radius::PILL.into(),
+        },
+        ..Default::default()
+    })
+    .into()
+}
+
+fn genre_shelves(app: &RealApp) -> Element<'_, Message> {
+    let total_tracks = app.snapshot.library.len();
+    let header = row![
+        text("Жанры").font(st::FONT_BOLD).size(st::type_size::TITLE),
+        text(format!(
+            "{} жанров · {total_tracks} треков",
+            app.group_rows.len()
+        ))
+        .font(st::FONT_MONO)
+        .size(st::type_size::CAPTION)
+        .color(st::muted()),
+    ]
+    .spacing(st::space::MD)
+    .align_y(Alignment::Center);
+
+    if app.group_rows.is_empty() {
+        return column![
+            header,
+            container(
+                text("Жанров пока нет.")
+                    .size(st::type_size::BODY)
+                    .color(st::muted())
+            )
+            .center(Length::Fill)
+        ]
+        .spacing(st::space::LG)
+        .height(Length::Fill)
+        .into();
+    }
+
+    let mut shelves = column![].spacing(st::space::XL).width(Length::Fill);
+    for &index in app.group_rows.iter().take(24) {
+        let group = &app.groups[index];
+        let shelf_head = row![
+            st::text_unicode(&group.title)
+                .font(st::FONT_BOLD)
+                .size(st::type_size::EMPHASIS),
+            text(format!("{} треков", group.indices.len()))
+                .font(st::FONT_MONO)
+                .size(st::type_size::CAPTION)
+                .color(st::muted())
+                .width(Length::Fill),
+            button(
+                row![
+                    super::icons::icon(super::icons::Icon::Play, 13., st::on_accent()),
+                    text("Слушать всё").size(st::type_size::CAPTION)
+                ]
+                .spacing(st::space::XS)
+                .align_y(Alignment::Center)
+            )
+            .padding([6, 12])
+            .style(st::primary)
+            .on_press(Message::PlayAlbum(group.key.clone())),
+            button(text("Все треки").size(st::type_size::CAPTION))
+                .padding([6, 12])
+                .style(st::secondary)
+                .on_press(Message::GroupSelected(index)),
+        ]
+        .spacing(st::space::SM)
+        .align_y(Alignment::Center);
+
+        // Deduplicate releases (albums) inside this genre, up to 4 cards per shelf
+        let mut seen = std::collections::HashSet::new();
+        let mut cards = row![].spacing(st::space::MD).width(Length::Fill);
+        let mut shown = 0usize;
+        for &track_idx in &group.indices {
+            if shown >= 4 {
+                break;
+            }
+            let Some(track) = app.snapshot.library.get(track_idx) else {
+                continue;
+            };
+            let release = track
+                .album
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&track.title);
+            let artist = track.artist.as_deref().unwrap_or("Неизвестный исполнитель");
+            if !seen.insert((artist.to_lowercase(), release.to_lowercase())) {
+                continue;
+            }
+            shown += 1;
+            let card = button(
+                column![
+                    app.track_covers.view_sized(&track.path, 120.0),
+                    st::text_unicode(super::view::ellipsis(release, 20))
+                        .font(st::FONT_SEMIBOLD)
+                        .size(st::type_size::BODY)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                    st::text_unicode(super::view::ellipsis(artist, 20))
+                        .size(st::type_size::CAPTION)
+                        .color(st::muted())
+                        .wrapping(iced::widget::text::Wrapping::None),
+                ]
+                .spacing(6)
+                .align_x(Alignment::Center),
+            )
+            .padding(st::space::MD)
+            .width(Length::FillPortion(1))
+            .style(st::card_interactive)
+            .on_press(Message::GroupSelected(index));
+            cards = cards.push(card);
+        }
+        for _ in shown..4 {
+            cards = cards.push(container(text("")).width(Length::FillPortion(1)));
+        }
+        shelves = shelves.push(column![shelf_head, cards].spacing(st::space::MD));
+    }
+
+    column![
+        header,
+        st::scrollable(shelves)
+            .id(scrollable::Id::new("muzon-groups"))
+            .on_scroll(|v| Message::GroupsScrolled(v.absolute_offset().y))
+            .height(Length::Fill)
+    ]
+    .spacing(st::space::LG)
+    .height(Length::Fill)
+    .into()
+}
+
 pub fn view(app: &RealApp) -> Element<'_, Message> {
     if app.screen == Screen::Albums && app.album_grid.browsing {
         return super::album_grid::view(app);
     }
-    let title = match app.screen {
-        Screen::Albums => "Альбомы",
-        Screen::Artists => "Исполнители",
-        _ => "Жанры",
-    };
-    let window = visible_window(app.group_scroll, app.group_rows.len());
-    let mut list =
-        column![vertical_space().height(window.start as f32 * ROW_HEIGHT)].width(Length::Fill);
-    for visible in window.clone() {
-        let index = app.group_rows[visible];
-        let group = &app.groups[index];
-        let selected = app.selected_group.as_ref() == Some(&group.key);
-        list = list.push(
-            button(
-                container(
-                    row![
-                        text(&group.title)
-                            .size(st::type_size::BODY)
-                            .width(Length::Fill),
-                        text(group.indices.len())
-                            .size(st::type_size::CAPTION)
-                            .color(st::muted())
-                    ]
-                    .spacing(st::space::SM)
-                    .align_y(Alignment::Center),
-                )
-                .height(ROW_HEIGHT)
-                .align_y(iced::alignment::Vertical::Center)
-                .clip(true)
-                .padding([0, 8]),
-            )
-            .width(Length::Fill)
-            .padding(0)
-            .style(if selected { st::selected } else { st::quiet })
-            .on_press(Message::GroupSelected(index)),
-        );
+    if app.screen == Screen::Genres && app.album_grid.browsing {
+        return genre_shelves(app);
     }
-    list =
-        list.push(vertical_space().height((app.group_rows.len() - window.end) as f32 * ROW_HEIGHT));
-    let groups = st::scrollable(list)
-        .id(scrollable::Id::new("muzon-groups"))
-        .height(Length::Fill)
-        .on_scroll(|v| Message::GroupsScrolled(v.absolute_offset().y));
     let selected = app
         .selected_group
         .as_ref()
@@ -156,48 +273,247 @@ pub fn view(app: &RealApp) -> Element<'_, Message> {
         .map(|g| g.title.as_str())
         .unwrap_or("Нет результатов");
     let subtitle = selected.map(|g| g.subtitle.as_str()).unwrap_or("");
-    let detail = column![
-        text(heading).size(st::type_size::TITLE),
-        text(subtitle)
+
+    if app.screen == Screen::Albums || app.screen == Screen::Genres {
+        let back_label = if app.screen == Screen::Albums {
+            "Все альбомы"
+        } else {
+            "Все жанры"
+        };
+        let detail = column![
+            row![button(
+                row![
+                    super::icons::icon(super::icons::Icon::ChevronLeft, 16., st::foreground()),
+                    text(back_label).size(st::type_size::BODY)
+                ]
+                .spacing(st::space::XS)
+                .align_y(Alignment::Center)
+            )
+            .style(st::secondary)
+            .padding([7, 12])
+            .on_press(Message::AlbumsBack),],
+            row![
+                selected
+                    .and_then(|g| g.indices.first())
+                    .and_then(|&i| app.snapshot.library.get(i))
+                    .map(|t| app.track_covers.view_sized(&t.path, 80.0))
+                    .unwrap_or_else(|| container(text("")).width(0).into()),
+                column![
+                    st::text_unicode(heading)
+                        .font(st::FONT_BOLD)
+                        .size(st::type_size::TITLE),
+                    st::text_unicode(subtitle)
+                        .size(st::type_size::BODY)
+                        .color(st::muted()),
+                    text(format!("{} треков", app.filtered.len()))
+                        .font(st::FONT_MONO)
+                        .size(st::type_size::CAPTION)
+                        .color(st::muted()),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+                button(
+                    row![
+                        super::icons::icon(super::icons::Icon::Play, 15., st::on_accent()),
+                        text("Слушать")
+                            .font(st::FONT_SEMIBOLD)
+                            .size(st::type_size::BODY)
+                    ]
+                    .spacing(st::space::SM)
+                    .align_y(Alignment::Center)
+                )
+                .style(st::primary)
+                .padding([9, 16])
+                .on_press_maybe((!app.filtered.is_empty()).then_some(Message::PlayCollection)),
+                button(text("В очередь").size(st::type_size::BODY))
+                    .style(st::secondary)
+                    .padding([9, 14])
+                    .on_press_maybe(
+                        (!app.filtered.is_empty()).then_some(Message::EnqueueCollection)
+                    ),
+            ]
+            .spacing(st::space::LG)
+            .align_y(Alignment::Center),
+            library_rows(app)
+        ]
+        .spacing(st::space::LG)
+        .height(Length::Fill);
+        return detail.into();
+    }
+
+    // Screen::Artists — Variant B: Split-view (compact index left + live profile right)
+    const ARTIST_ROW: f32 = 48.0;
+    let window = visible_window(app.group_scroll, app.group_rows.len());
+    let mut list = column![vertical_space().height(window.start as f32 * ARTIST_ROW)]
+        .spacing(2)
+        .width(Length::Fill);
+    for visible in window.clone() {
+        let index = app.group_rows[visible];
+        let group = &app.groups[index];
+        let is_selected = app.selected_group.as_ref() == Some(&group.key);
+        list = list.push(
+            button(
+                row![
+                    artist_avatar(&group.title, 34.0),
+                    st::text_unicode(super::view::ellipsis(&group.title, 20))
+                        .font(if is_selected {
+                            st::FONT_SEMIBOLD
+                        } else {
+                            st::FONT
+                        })
+                        .size(st::type_size::BODY)
+                        .color(if is_selected {
+                            st::accent()
+                        } else {
+                            st::foreground()
+                        })
+                        .width(Length::Fill)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                    text(group.indices.len())
+                        .font(st::FONT_MONO)
+                        .size(st::type_size::MICRO)
+                        .color(st::muted())
+                ]
+                .spacing(st::space::SM)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([6, 10])
+            .style(if is_selected { st::selected } else { st::quiet })
+            .on_press(Message::GroupSelected(index)),
+        );
+    }
+    list =
+        list.push(vertical_space().height((app.group_rows.len() - window.end) as f32 * ARTIST_ROW));
+    let artist_list = container(
+        st::scrollable(list)
+            .id(scrollable::Id::new("muzon-groups"))
+            .height(Length::Fill)
+            .on_scroll(|v| Message::GroupsScrolled(v.absolute_offset().y)),
+    )
+    .padding(st::space::SM)
+    .width(248)
+    .height(Length::Fill)
+    .style(st::panel);
+
+    // Collect distinct albums & total duration for the selected artist
+    let mut artist_albums: Vec<(String, Option<i32>, String)> = Vec::new();
+    let mut seen_albums = std::collections::HashSet::new();
+    let mut total_secs = 0.0_f64;
+    if let Some(group) = selected {
+        for &i in &group.indices {
+            if let Some(t) = app.snapshot.library.get(i) {
+                total_secs += t.duration_secs.unwrap_or(0.0);
+                if let Some(alb) = t.album.as_deref().filter(|s| !s.is_empty()) {
+                    if seen_albums.insert(alb.to_lowercase()) && artist_albums.len() < 3 {
+                        artist_albums.push((alb.to_owned(), t.year, t.path.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let total_mins = (total_secs / 60.0).round() as u64;
+    let album_count = seen_albums.len();
+
+    let mut profile = column![row![
+        artist_avatar(heading, 64.0),
+        column![
+            st::text_unicode(heading)
+                .font(st::FONT_BOLD)
+                .size(st::type_size::TITLE),
+            text(format!(
+                "{album_count} альб. · {} треков · {total_mins} мин",
+                app.filtered.len()
+            ))
+            .font(st::FONT_MONO)
             .size(st::type_size::CAPTION)
             .color(st::muted()),
+        ]
+        .spacing(4)
+        .width(Length::Fill),
+        button(
+            row![
+                super::icons::icon(super::icons::Icon::Play, 15., st::on_accent()),
+                text("Слушать всё")
+                    .font(st::FONT_SEMIBOLD)
+                    .size(st::type_size::BODY)
+            ]
+            .spacing(st::space::SM)
+            .align_y(Alignment::Center)
+        )
+        .style(st::primary)
+        .padding([9, 16])
+        .on_press_maybe((!app.filtered.is_empty()).then_some(Message::PlayCollection)),
+        button(text("В очередь").size(st::type_size::BODY))
+            .style(st::secondary)
+            .padding([9, 14])
+            .on_press_maybe((!app.filtered.is_empty()).then_some(Message::EnqueueCollection)),
+    ]
+    .spacing(st::space::LG)
+    .align_y(Alignment::Center)]
+    .spacing(st::space::LG);
+
+    if !artist_albums.is_empty() {
+        let mut strip = row![].spacing(st::space::MD).width(Length::Fill);
+        for (alb_name, year, cover_path) in artist_albums {
+            strip = strip.push(
+                container(
+                    row![
+                        app.track_covers.view_sized(&cover_path, 44.0),
+                        column![
+                            st::text_unicode(super::view::ellipsis(&alb_name, 22))
+                                .font(st::FONT_SEMIBOLD)
+                                .size(st::type_size::CAPTION)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                            text(
+                                year.map(|y| y.to_string())
+                                    .unwrap_or_else(|| "Альбом".into())
+                            )
+                            .font(st::FONT_MONO)
+                            .size(st::type_size::MICRO)
+                            .color(st::muted()),
+                        ]
+                        .spacing(2)
+                        .width(Length::Fill)
+                    ]
+                    .spacing(st::space::SM)
+                    .align_y(Alignment::Center),
+                )
+                .padding(st::space::SM)
+                .width(Length::FillPortion(1))
+                .style(st::card),
+            );
+        }
+        profile = profile.push(strip);
+    }
+
+    let detail = container(profile.push(library_rows(app)).height(Length::Fill))
+        .padding(st::space::XL)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(st::panel);
+
+    column![
         row![
-            button("Слушать")
-                .style(st::primary)
-                .padding([8, 12])
-                .on_press_maybe((!app.filtered.is_empty()).then_some(Message::PlayCollection)),
-            button("В очередь")
-                .style(st::secondary)
-                .padding([8, 12])
-                .on_press_maybe((!app.filtered.is_empty()).then_some(Message::EnqueueCollection)),
-            text(format!("Треков: {}", app.filtered.len())).size(st::type_size::CAPTION)
+            text("Исполнители")
+                .font(st::FONT_BOLD)
+                .size(st::type_size::TITLE),
+            text(format!(
+                "{} исполнителей · {} треков",
+                app.group_rows.len(),
+                app.snapshot.library.len()
+            ))
+            .font(st::FONT_MONO)
+            .size(st::type_size::CAPTION)
+            .color(st::muted()),
         ]
         .spacing(st::space::MD)
         .align_y(Alignment::Center),
-        library_rows(app)
-    ]
-    .spacing(st::space::MD)
-    .height(Length::Fill)
-    .width(Length::Fill);
-    if app.screen == Screen::Albums {
-        return column![
-            button("← Все альбомы")
-                .style(st::quiet)
-                .padding([8, 12])
-                .on_press(Message::AlbumsBack),
-            detail
-        ]
-        .spacing(st::space::LG)
-        .height(Length::Fill)
-        .into();
-    }
-    column![
-        text(title).size(st::type_size::DISPLAY),
-        row![container(groups).width(200), detail]
-            .spacing(20)
+        row![artist_list, detail]
+            .spacing(st::space::LG)
             .height(Length::Fill)
     ]
-    .spacing(18)
+    .spacing(st::space::LG)
     .height(Length::Fill)
     .into()
 }

@@ -1,4 +1,4 @@
-pkgbase = muzon-native
+pkgbase = muzon
 	pkgdesc = Native Rust/Iced music player with GStreamer
 	pkgver = 0.2.0
 	pkgrel = 1
@@ -37,6 +37,8 @@ pkgbase = muzon-native
 	optdepends = vulkan-driver: GPU rendering through Vulkan
 	optdepends = alsa-utils: inspect ALSA hardware outputs for direct playback
 	optdepends = python: import an existing library into a separate native profile
+	provides = muzon-native
+	conflicts = muzon-native
 	options = !lto
 
-pkgname = muzon-native
+pkgname = muzon

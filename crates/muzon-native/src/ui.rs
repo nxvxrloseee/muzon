@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 /// Fixed row height in logical pixels — the windowed list's core assumption.
-pub const ROW_HEIGHT: f32 = 40.0;
+pub const ROW_HEIGHT: f32 = 62.0;
 /// Rows built per frame (window size, overscan included) — never the full
 /// list, and never proportional to the library size.
 pub const WINDOW_ROWS: usize = 64;
