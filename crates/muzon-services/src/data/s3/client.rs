@@ -232,7 +232,7 @@ impl S3Client {
                 out.len() <= 250000,
                 "Список S3 превышает 250000 объектов; сузьте префикс"
             );
-            match extract_tag(&body, "NextContinuationToken") {
+            match extract_tag(&body, "NextContinuationToken").map(|token| unescape(&token)) {
                 Some(t) if extract_tag(&body, "IsTruncated").as_deref() == Some("true") => {
                     anyhow::ensure!(seen.insert(t.clone()), "S3 повторил токен страницы списка");
                     token = Some(t)
@@ -339,8 +339,8 @@ impl S3Client {
         }
         temporary.file.as_mut().unwrap().sync_all()?;
         temporary.file.take();
-        // Same-directory hard-link commit is atomic and refuses replacement.
-        std::fs::hard_link(&temporary.path, dest)?;
+        // Atomic no-replace rename also works on filesystems without hard links.
+        commit_download(&temporary.path, dest)?;
         Ok(())
     }
 
@@ -389,11 +389,27 @@ fn extract_tag(xml: &str, tag: &str) -> Option<String> {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn commit_download(source: &Path, destination: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{renameat_with, RenameFlags, CWD};
+        Ok(renameat_with(
+            CWD,
+            source,
+            CWD,
+            destination,
+            RenameFlags::NOREPLACE,
+        )?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    std::fs::hard_link(source, destination)
 }
 
 struct Partial {
@@ -437,6 +453,39 @@ impl Drop for Partial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xml_entities_are_decoded_exactly_once() {
+        assert_eq!(
+            unescape("&amp;lt;&lt;&amp;gt;&gt;&amp;quot;&quot;&amp;apos;&apos;"),
+            "&lt;<&gt;>&quot;\"&apos;'"
+        );
+    }
+
+    #[test]
+    fn download_commit_never_replaces_existing_file_or_symlink() {
+        let dir = muzon_core::testing::scratch_dir("download-commit");
+        let source = dir.join("partial");
+        let dest = dir.join("track");
+        std::fs::write(&source, b"download").unwrap();
+        std::fs::write(&dest, b"existing").unwrap();
+        assert!(commit_download(&source, &dest).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"existing");
+        assert_eq!(std::fs::read(&source).unwrap(), b"download");
+        std::fs::remove_file(&dest).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("missing"), &dest).unwrap();
+            assert!(commit_download(&source, &dest).is_err());
+            assert!(std::fs::symlink_metadata(&dest)
+                .unwrap()
+                .file_type()
+                .is_symlink());
+            std::fs::remove_file(&dest).unwrap();
+        }
+        commit_download(&source, &dest).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"download");
+    }
 
     fn client(path_style: bool, endpoint: &str) -> S3Client {
         S3Client::new(

@@ -1,10 +1,11 @@
 pkgbase = muzon-native-git
 	pkgdesc = Native Rust/Iced music player with GStreamer
-	pkgver = 0.2.0.r0
+	pkgver = 0.2.0.r34.g90a7429
 	pkgrel = 1
 	url = https://github.com/nxvxrloseee/muzon
 	arch = x86_64
 	license = GPL-3.0-only
+	license = OFL-1.1
 	checkdepends = python
 	makedepends = cargo
 	makedepends = git

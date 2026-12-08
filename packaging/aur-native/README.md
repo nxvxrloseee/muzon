@@ -23,4 +23,4 @@ python test_package.py ./muzon-native-git-*.pkg.tar.zst
 Перед AUR-публикацией пользователь пушит нативные исходники, собирает пакет,
 обновляет `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`) и переносит эти два
 файла в AUR checkout. Автоматической Git/AUR-публикации нет.
-Исторические native-app-id.patch и native-scrollbars.patch не применяются.
+Лицензии пакета: GPL-3.0-only и OFL-1.1 (встроенный Noto Sans).

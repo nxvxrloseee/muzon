@@ -78,7 +78,10 @@ impl Keyring {
                     if !status.success() {
                         use zeroize::Zeroize;
                         output.zeroize();
-                        if action == "clear" && status.code() == Some(1) && errors.is_empty() {
+                        if matches!(action, "clear" | "lookup")
+                            && status.code() == Some(1)
+                            && errors.is_empty()
+                        {
                             return Ok(Vec::new());
                         }
                         anyhow::bail!("Системная связка ключей не выполнила операцию");
@@ -101,8 +104,22 @@ impl Keyring {
 }
 impl Vault for Keyring {
     fn lookup(&self, key: &str) -> Option<String> {
-        let bytes = self.run("lookup", key, None, None).ok()?;
-        let mut value = String::from_utf8(bytes).ok()?;
+        let bytes = match self.run("lookup", key, None, None) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("[muzon keyring] {error}");
+                return None;
+            }
+        };
+        let mut value = match String::from_utf8(bytes) {
+            Ok(value) => value,
+            Err(error) => {
+                use zeroize::Zeroize;
+                error.into_bytes().zeroize();
+                eprintln!("[muzon keyring] Ответ связки ключей содержит некорректный UTF-8");
+                return None;
+            }
+        };
         while value.ends_with('\n') {
             value.pop();
         }
@@ -153,6 +170,60 @@ impl Vault for MemoryVault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(unix)]
+    fn lookup_errors_are_visible_without_logging_secret_output() {
+        use std::os::unix::fs::PermissionsExt;
+        const CHILD: &str = "MUZON_TEST_KEYRING_CHILD";
+        if let Ok(mode) = std::env::var(CHILD) {
+            let value = Keyring::legacy().lookup("test-key");
+            if mode == "success" {
+                assert_eq!(value.as_deref(), Some("test-secret"));
+            } else {
+                assert!(value.is_none());
+            }
+            return;
+        }
+        let dir = crate::testing::scratch_dir(&format!(
+            "keyring-subprocess-errors-{}",
+            std::process::id()
+        ));
+        let tool = dir.join("secret-tool");
+        for (mode, script, logged) in [
+            ("success", "printf 'test-secret\\n'", false),
+            ("missing", "exit 1", false),
+            (
+                "error",
+                "printf test-secret; printf secret-diagnostic >&2; exit 2",
+                true,
+            ),
+            ("invalid", "printf '\\377test-secret'", true),
+        ] {
+            std::fs::write(&tool, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "data::keyring::tests::lookup_errors_are_visible_without_logging_secret_output",
+                    "--nocapture",
+                ])
+                .env(CHILD, mode)
+                .env("PATH", &dir)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{mode}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr.contains("[muzon keyring]"), logged, "{mode}");
+            assert!(!stderr.contains("test-secret"));
+            assert!(!stderr.contains("secret-diagnostic"));
+            assert!(!String::from_utf8_lossy(&output.stdout).contains("test-secret"));
+        }
+    }
+
     #[test]
     fn profile_namespaces_are_stable_and_distinct_without_accessing_keyring() {
         let a = crate::testing::scratch_dir("vault-profile-a");

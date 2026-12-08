@@ -25,21 +25,6 @@ impl S3ConfigStore {
 
     pub fn save(&self, cfg: &S3Config) -> anyhow::Result<()> {
         let _guard = self.serial.lock().unwrap();
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        use std::io::Write;
-        let temporary = self.path.with_extension("json.tmp");
-        let result = (|| -> anyhow::Result<()> {
-            let mut file = std::fs::File::create(&temporary)?;
-            file.write_all(&serde_json::to_vec_pretty(cfg)?)?;
-            file.sync_all()?;
-            std::fs::rename(&temporary, &self.path)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        result
+        muzon_core::data::json_store::write_json_atomic(&self.path, cfg)
     }
 }

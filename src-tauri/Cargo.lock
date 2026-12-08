@@ -2784,7 +2784,6 @@ dependencies = [
  "rayon",
  "reqwest",
  "rusqlite",
- "rusqlite_migration",
  "serde",
  "serde_json",
  "specta",

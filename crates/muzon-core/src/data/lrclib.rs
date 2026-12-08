@@ -83,7 +83,7 @@ impl Client {
         let mut rate = self.gate.lock().await;
         let now = std::time::Instant::now();
         anyhow::ensure!(
-            rate.blocked.is_some_and(|until| now >= until),
+            rate.blocked.is_none_or(|until| now >= until),
             "LRCLIB просит подождать {} с",
             rate.blocked
                 .map(|until| until.saturating_duration_since(now))
@@ -214,6 +214,7 @@ fn retry_delay(value: &str) -> Duration {
             })
         })
         .unwrap_or(Duration::from_secs(5))
+        .min(Duration::from_secs(3600))
 }
 fn client() -> anyhow::Result<&'static Client> {
     static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -412,6 +413,30 @@ mod tests {
         assert!(seen.try_recv().is_err());
     }
     #[test]
+    fn retry_after_is_bounded_even_for_largest_header() {
+        assert_eq!(
+            retry_delay(&u64::MAX.to_string()),
+            Duration::from_secs(3600)
+        );
+        assert_eq!(
+            retry_delay("Fri, 31 Dec 9999 23:59:59 GMT"),
+            Duration::from_secs(3600)
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_cooldown_does_not_block_requests() {
+        let url = raw_server("404 Not Found\r\nContent-Length: 0", "", Duration::ZERO);
+        let client = Client::new(&url).unwrap();
+        client.gate.lock().await.blocked = None;
+        assert!(client
+            .get::<Candidate>("/get", &[])
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
     fn matching_rejects_wrong_recording_and_prefers_synced() {
         let candidates = vec![
             candidate(500., Some("wrong"), None),
@@ -423,7 +448,7 @@ mod tests {
             "[00:00]timed"
         );
         assert!(select(&candidates, Some(60.)).is_none());
-        assert_eq!(retry_delay("99999999"), Duration::from_secs(99999999));
+        assert_eq!(retry_delay("99999999"), Duration::from_secs(3600));
     }
     #[tokio::test]
     #[ignore = "makes an explicit request with public sample metadata"]

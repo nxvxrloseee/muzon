@@ -14,6 +14,7 @@ pub mod listenbrainz;
 
 use crate::data::keyring;
 use crate::domain::scrobble::{Listen, ScrobbleStatus, ServiceStatus, LASTFM_BATCH};
+use muzon_core::data::json_store::write_json_atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -134,25 +135,6 @@ fn read_json_checked<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> any
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(error.into()),
     }
-}
-
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
-    use std::io::Write;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let temporary = path.with_extension("json.tmp");
-    let result = (|| -> anyhow::Result<()> {
-        let mut file = std::fs::File::create(&temporary)?;
-        file.write_all(&serde_json::to_vec_pretty(value)?)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result
 }
 
 impl Scrobbler {
@@ -649,12 +631,13 @@ mod tests {
     #[test]
     fn failed_enqueue_rolls_back_memory_and_can_be_retried() {
         let dir = scratch_dir("scrobble-enqueue-write-failure");
-        let s = connected(&dir);
-        let temporary = s.queue_path.with_extension("json.tmp");
-        std::fs::create_dir(&temporary).unwrap();
+        let mut s = connected(&dir);
+        let original = s.queue_path.clone();
+        s.queue_path = dir.join("blocked");
+        std::fs::create_dir(&s.queue_path).unwrap();
         assert!(s.try_listen(listen("new")).is_err());
         assert_eq!(s.status().listenbrainz.pending, 0);
-        std::fs::remove_dir(&temporary).unwrap();
+        s.queue_path = original;
         s.try_listen(listen("new")).unwrap();
         s.try_listen(listen("new")).unwrap();
         assert_eq!(s.status().listenbrainz.pending, 1);
@@ -664,15 +647,17 @@ mod tests {
     async fn acknowledgement_write_failure_retains_pending_records() {
         let dir = scratch_dir("scrobble-ack-write-failure");
         let (base, seen) = fake_http_server(vec![(200, r#"{"status":"ok"}"#.into())]);
-        let s = connected_to(&dir, &base);
+        let mut s = connected_to(&dir, &base);
         s.try_listen(listen("one")).unwrap();
-        let before = std::fs::read(&s.queue_path).unwrap();
-        std::fs::create_dir(s.queue_path.with_extension("json.tmp")).unwrap();
+        let original = s.queue_path.clone();
+        let before = std::fs::read(&original).unwrap();
+        s.queue_path = dir.join("blocked");
+        std::fs::create_dir(&s.queue_path).unwrap();
         s.flush(Service::ListenBrainz).await;
         seen.recv().unwrap();
         assert_eq!(s.status().listenbrainz.pending, 1);
         assert!(s.status().listenbrainz.last_error.is_some());
-        assert_eq!(std::fs::read(&s.queue_path).unwrap(), before);
+        assert_eq!(std::fs::read(&original).unwrap(), before);
     }
     #[tokio::test]
     async fn cancelling_in_flight_flush_keeps_durable_queue_for_restart() {

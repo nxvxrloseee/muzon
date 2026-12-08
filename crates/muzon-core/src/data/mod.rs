@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod covers;
 pub mod db;
+pub mod json_store;
 pub mod library_watch;
 pub mod lrc_source;
 pub mod lrclib;

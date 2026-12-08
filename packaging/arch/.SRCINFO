@@ -5,6 +5,7 @@ pkgbase = muzon-native
 	url = https://github.com/nxvxrloseee/muzon
 	arch = x86_64
 	license = GPL-3.0-only
+	license = OFL-1.1
 	checkdepends = python
 	makedepends = cargo
 	makedepends = pkgconf

@@ -92,9 +92,12 @@ pub fn save(db: &Db, id: i32, request: EditRequest) -> anyhow::Result<Track> {
                         && edit.year.is_none_or(|n| (1..=9999).contains(&n)),
                     "Некорректный номер трека или год"
                 );
-                let cover = edit.cover_path.as_ref().map(std::fs::read).transpose()?;
+                let cover = edit
+                    .cover_path
+                    .as_ref()
+                    .map(|path| read_cover(Path::new(path)))
+                    .transpose()?;
                 let mime = if let Some(bytes) = &cover {
-                    anyhow::ensure!(bytes.len() <= 16 * 1024 * 1024, "Обложка превышает 16 МиБ");
                     image::load_from_memory(bytes)?;
                     match image::guess_format(bytes)? {
                         image::ImageFormat::Png => "image/png",
@@ -222,6 +225,19 @@ pub fn load(db: &Db, id: i32) -> anyhow::Result<EditorSource> {
     })
 }
 
+fn read_cover(path: &Path) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    let metadata = std::fs::metadata(path)?;
+    anyhow::ensure!(metadata.is_file(), "Обложка должна быть обычным файлом");
+    anyhow::ensure!(metadata.len() <= LIMIT, "Обложка превышает 16 МиБ");
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len() as u64 <= LIMIT, "Обложка превышает 16 МиБ");
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +288,21 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.join("music")).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
+    #[test]
+    fn oversized_cover_and_directory_are_rejected() {
+        let dir = crate::testing::scratch_dir("oversized-cover");
+        let path = dir.join("large.png");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(16 * 1024 * 1024 + 1)
+            .unwrap();
+        assert!(read_cover(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("16 МиБ"));
+        assert!(read_cover(&dir).is_err());
+    }
+
     #[test]
     fn invalid_cover_keeps_original_bytes_and_cleans_temporary() {
         let (dir, db, id) = fixture("edit-invalid-cover");

@@ -95,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
         prefix = query.get("prefix", [""])[0]
         # Пагинация через одну страницу за раз, чтобы тест прошёл её по-настоящему
         page_size = 2
-        token = int(query.get("continuation-token", ["0"])[0])
+        token = int(query.get("continuation-token", ["0&<page>"])[0].removesuffix("&<page>"))
 
         with lock:
             keys = sorted(k for k in objects if k.startswith(prefix))
@@ -113,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             "<ListBucketResult>"
             f"<IsTruncated>{'true' if truncated else 'false'}</IsTruncated>"
             f"{items}"
-            + (f"<NextContinuationToken>{next_token}</NextContinuationToken>" if truncated else "")
+            + (f"<NextContinuationToken>{xml_escape(str(next_token) + '&<page>')}</NextContinuationToken>" if truncated else "")
             + "</ListBucketResult>"
         ).encode()
 

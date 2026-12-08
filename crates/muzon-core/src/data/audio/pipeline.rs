@@ -81,7 +81,7 @@ pub struct PlaybackStatus {
 /// either way, just a different fade duration.
 struct Deck {
     filter: gst::Bin,
-    normal_flags: gst::glib::Value,
+    normal_flags: String,
     normal_sink: Option<gst::Element>,
     direct: bool,
     direct_sink: Option<gst::Element>,
@@ -161,7 +161,7 @@ impl Deck {
             None
         });
 
-        let normal_flags = playbin.property_value("flags");
+        let normal_flags = playbin.property_value("flags").serialize()?.to_string();
         let normal_sink = playbin.property::<Option<gst::Element>>("audio-sink");
         Ok(Self {
             filter: bin,
@@ -529,7 +529,7 @@ impl AudioPlayer {
                 } else {
                     deck.direct_sink = None;
                     deck.playbin
-                        .set_property_from_value("flags", &deck.normal_flags);
+                        .set_property_from_str("flags", &deck.normal_flags);
                     deck.playbin.set_property("audio-filter", &deck.filter);
                     deck.playbin.set_property("audio-sink", &deck.normal_sink);
                     deck.replay_gain.set_settings(rg);
@@ -1101,6 +1101,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn audio_player_is_send_and_sync_for_both_shells() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<AudioPlayer>();
+    }
+
+    #[test]
     fn direct_configuration_disables_processing_without_opening_hardware() {
         let Some((_gst, player)) = locked_player() else {
             return;
@@ -1150,6 +1156,19 @@ mod tests {
         assert!(!player.output_status().bit_perfect_verified);
         assert!(player.output_status().negotiated_format.is_none());
         player.configure_output(OutputMode::Normal, None).unwrap();
+        {
+            let guard = player.inner.lock().unwrap();
+            for deck in [&guard.deck_a, &guard.deck_b] {
+                assert_eq!(
+                    deck.playbin
+                        .property_value("flags")
+                        .serialize()
+                        .unwrap()
+                        .as_str(),
+                    deck.normal_flags
+                );
+            }
+        }
         assert!(
             (player
                 .inner

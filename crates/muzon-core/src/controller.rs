@@ -1590,14 +1590,6 @@ impl Worker {
                 }
             }
             PlaybackEdit::Reset => {
-                if let Err(error) = self
-                    .player
-                    .configure_output(next.output_mode, next.output_device.clone())
-                {
-                    self.playing = false;
-                    self.armed = None;
-                    return Err(error.to_string());
-                }
                 self.player.set_equalizer_bands(next.eq_gains);
                 self.player.set_crossfade_seconds(next.crossfade_secs);
                 self.player.set_replay_gain(next.replay_gain);

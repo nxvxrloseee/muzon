@@ -22,3 +22,6 @@ url = "2"
 tokio-util = {version="0.7",features=["io","rt"]}
 [dev-dependencies]
 muzon-core = {path="../muzon-core",features=["test-support"]}
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }

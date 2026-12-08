@@ -1,7 +1,5 @@
 use crate::domain::playback_settings::PlaybackSettings;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone)]
 pub struct PlaybackSettingsStore {
@@ -23,33 +21,7 @@ impl PlaybackSettingsStore {
     }
 
     pub fn save(&self, settings: &PlaybackSettings) -> anyhow::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        static SERIAL: AtomicU64 = AtomicU64::new(0);
-        let json = serde_json::to_vec_pretty(&settings.normalized())?;
-        let temp = self.path.with_extension(format!(
-            "{}.{}.tmp",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut created = false;
-        let result = (|| -> anyhow::Result<()> {
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            created = true;
-            file.write_all(&json)?;
-            file.sync_all()?;
-            drop(file);
-            std::fs::rename(&temp, &self.path)?;
-            Ok(())
-        })();
-        if created && result.is_err() {
-            let _ = std::fs::remove_file(temp);
-        }
-        result
+        super::json_store::write_json_atomic(&self.path, &settings.normalized())
     }
 }
 

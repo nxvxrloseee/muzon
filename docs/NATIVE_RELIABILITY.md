@@ -32,8 +32,11 @@ conditional writes; unsupported requests should fail, with no unconditional
 fallback. This guarantee needs verification on each compatible provider.
 
 Remote-only files are downloaded only to absent destinations. The existing
-same-directory temporary file, fsync, and atomic hard-link commit refuse
-replacement, including a destination created during the download. Failed or
+same-directory temporary file, fsync, and atomic no-replace rename on Linux refuse
+replacement, including a destination created during the download. Linux uses
+`renameat2(RENAME_NOREPLACE)`, so hard-link support is not required. Unsupported
+filesystems fail safely without an overwrite fallback; other platforms retain
+the hard-link commit. Failed or
 cancelled downloads remove the temporary file. No object/file deletion is issued.
 Deleting locally is not propagated: a subsequent sync can restore the remote copy.
 Deleting remotely is not propagated: the local copy can be uploaded again.
@@ -90,6 +93,11 @@ core, nor can Rust forcibly interrupt a running keyring subprocess, blocking
 filesystem syscall, or controller barrier. The Hub joins its service thread;
 caller-owned S3 futures must still be polled/joined by their runtime. A request
 already accepted by S3 can complete remotely after local cancellation.
+
+Session, playback settings, S3 configuration and scrobble JSON writes share the
+same atomic writer: PID/serial sibling names, exclusive creation, fsync and rename.
+Failed writes remove only their own temporary file; unrelated `.json.tmp` files
+are left untouched. Concurrent snapshots remain complete JSON (last rename wins).
 
 ## Automated verification
 

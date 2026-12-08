@@ -127,7 +127,12 @@ impl PlaybackEdit {
                 }
                 next.output_device = device;
             }
-            Self::Reset => next = PlaybackSettings::default_settings(),
+            Self::Reset => {
+                let defaults = PlaybackSettings::default_settings();
+                next.crossfade_secs = defaults.crossfade_secs;
+                next.eq_gains = defaults.eq_gains;
+                next.replay_gain = defaults.replay_gain;
+            }
         }
         Ok(next.normalized())
     }
@@ -235,6 +240,23 @@ pub fn gain_factor(settings: ReplayGainSettings, gains: &StreamGains) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_effects_preserves_output_routing() {
+        for mode in [OutputMode::Normal, OutputMode::BitPerfect] {
+            let mut before = PlaybackSettings::default_settings();
+            before.output_mode = mode;
+            before.output_device = Some("hw:CARD=USB,DEV=0".into());
+            before.crossfade_secs = 4.0;
+            before.eq_gains[0] = 5.0;
+            before.replay_gain.preamp_db = 3.0;
+            let reset = PlaybackEdit::Reset.apply(&before).unwrap();
+            let mut expected = PlaybackSettings::default_settings();
+            expected.output_mode = mode;
+            expected.output_device = before.output_device;
+            assert_eq!(reset, expected);
+        }
+    }
 
     fn settings(mode: ReplayGainMode, preamp_db: f64) -> ReplayGainSettings {
         ReplayGainSettings { mode, preamp_db }
